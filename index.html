@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>SkyCast - Live Weather Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+  <meta name="theme-color" content="#0f172a">
+  <style>
+    :root{
+      --bg-1:#0f172a; --bg-2:#071124; --card:#0b1220; --glass:rgba(255,255,255,0.05);
+      --muted:#9aa4c0; --accent:#06b6d4; --accent-2:#7c3aed; --glass-2:rgba(255,255,255,0.06);
+      --text:#e6eef8;
+    }
+    [data-theme="light"]{ --bg-1:#e6f0f7; --bg-2:#f8fbff; --card:#ffffff; --text:#071124; --glass:rgba(2,6,23,0.03); }
+
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,var(--bg-1),var(--bg-2));color:var(--text);font-family:Inter,system-ui,Segoe UI,Roboto,Arial}
+    .wrap{max-width:980px;margin:18px auto;padding:18px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .brand{font-weight:800;font-size:18px}
+    .controls{display:flex;gap:8px;align-items:center}
+    .btn{background:linear-gradient(90deg,var(--accent-2),var(--accent));border:none;padding:10px 12px;border-radius:10px;color:white;font-weight:700;cursor:pointer}
+    .ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px 10px;border-radius:10px}
+
+    .layout{display:grid;grid-template-columns:1fr 340px;gap:16px;margin-top:16px}
+
+    /* Main card */
+    .card{background:linear-gradient(180deg,var(--card), rgba(255,255,255,0.02));padding:18px;border-radius:14px;box-shadow:0 10px 30px rgba(2,6,23,0.5)}
+    .hero{display:flex;gap:12px;align-items:center}
+    .icon{width:96px;height:96px;background:var(--glass);display:grid;place-items:center;border-radius:12px}
+    .temp{font-size:44px;font-weight:800}
+    .desc{color:var(--muted)}
+
+    .meta{display:flex;gap:12px;margin-top:10px;flex-wrap:wrap}
+    .meta .m{background:var(--glass);padding:8px 10px;border-radius:10px;color:var(--text)}
+
+    /* Forecast & hourly */
+    .forecast{display:flex;gap:8px;margin-top:14px;overflow:auto}
+    .fcard{min-width:84px;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);padding:8px;border-radius:10px;text-align:center}
+    .hourly{margin-top:14px}
+
+    /* Right column */
+    aside .card{position:sticky;top:18px}
+    .info{display:flex;flex-direction:column;gap:10px}
+    .info .row{display:flex;justify-content:space-between;padding:10px;border-radius:10px;background:var(--glass)}
+
+    /* small features */
+    .search{display:flex;gap:8px}
+    input[type=text]{flex:1;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:var(--text)}
+    select{padding:8px;border-radius:8px}
+
+    /* glassmorphism */
+    .glass-bg{backdrop-filter: blur(6px);-webkit-backdrop-filter: blur(6px)}
+
+    /* animations: rain, snow, fog */
+    .weather-canvas{position:fixed;inset:0;pointer-events:none;z-index:0}
+    .rain-drop{position:absolute;top:-10px;width:2px;height:18px;background:rgba(255,255,255,0.6);opacity:0.6}
+    .snow{position:absolute;top:-10px;width:6px;height:6px;background:white;border-radius:50%;opacity:0.85}
+    .fog-layer{position:fixed;left:0;right:0;height:140px;bottom:0;opacity:0.06;background:linear-gradient(180deg,transparent,white);pointer-events:none}
+
+    /* chart */
+    .chart{width:100%;height:120px;background:transparent}
+
+    /* responsive */
+    @media (max-width:900px){.layout{grid-template-columns:1fr}.icon{width:72px;height:72px}.temp{font-size:36px}}
+
+    /* subtle install bar for android feel */
+    .install-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;background:linear-gradient(90deg,var(--accent-2),var(--accent));padding:10px 16px;border-radius:999px;font-weight:700;box-shadow:0 8px 30px rgba(2,6,23,0.5)}
+
+  </style>
+</head>
+<body data-theme="dark">
+  <div class="weather-canvas" id="wc"></div>
+  <div class="wrap">
+    <header>
+      <div class="brand">🌤 SkyCast</div>
+      <div class="controls">
+        <button class="ghost" id="locBtn">Use my location</button>
+        <select id="unitSel">
+          <option value="metric">°C</option>
+          <option value="imperial">°F</option>
+        </select>
+        <button class="btn" id="themeBtn">Toggle Theme</button>
+      </div>
+    </header>
+
+    <div style="margin-top:12px" class="search card glass-bg">
+      <div style="display:flex;align-items:center;gap:8px;width:100%">
+        <input id="cityInput" type="text" placeholder="City name, or leave empty for location" />
+        <button class="btn" id="searchBtn">Search</button>
+      </div>
+    </div>
+
+    <div class="layout">
+      <main>
+        <div class="card glass-bg" style="position:relative;z-index:1">
+          <div class="hero">
+            <div class="icon"><img id="weatherIcon" src="" alt="icon" width="72" height="72"></div>
+            <div>
+              <div style="display:flex;align-items:center;gap:12px">
+                <div class="temp" id="tempNow">--°</div>
+                <div>
+                  <div id="locName">—</div>
+                  <div class="desc" id="descNow">—</div>
+                </div>
+              </div>
+
+              <div class="meta" id="metaNow">
+                <div class="m">Humidity: <span id="hum">--</span>%</div>
+                <div class="m">Wind: <span id="wind">--</span></div>
+                <div class="m">Pressure: <span id="press">--</span> hPa</div>
+              </div>
+
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px">
+            <div class="muted">Local time: <strong id="localTime">--:--</strong> • <span id="localDate">—</span></div>
+            <div><button class="ghost" id="installBtn">Install (PWA style)</button></div>
+          </div>
+
+          <div class="hourly card" style="margin-top:12px">
+            <h4 style="margin:6px 0">Hourly (next 12)</h4>
+            <canvas id="hourChart" class="chart"></canvas>
+          </div>
+
+          <div style="margin-top:12px">
+            <h4 style="margin:6px 0">Forecast (next 5 days)</h4>
+            <div id="forecast" class="forecast"></div>
+          </div>
+        </div>
+      </main>
+
+      <aside>
+        <div class="card glass-bg">
+          <h4 style="margin:0 0 8px">Details</h4>
+          <div class="info">
+            <div class="row"><div>Sunrise</div><div id="sunrise">--</div></div>
+            <div class="row"><div>Sunset</div><div id="sunset">--</div></div>
+            <div class="row"><div>Clouds</div><div id="clouds">--%</div></div>
+            <div class="row"><div>Coords</div><div id="coords">--</div></div>
+            <div class="row"><div>Visibility</div><div id="vis">--</div></div>
+          </div>
+        </div>
+
+        <div class="card glass-bg" style="margin-top:12px">
+          <h4 style="margin:0 0 8px">Theme & Help</h4>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div class="muted">Toggle between Dark / Light themes. Rain/snow/fog animations will appear when applicable.</div>
+            <div style="display:flex;gap:8px">
+              <button class="ghost" id="sampleBtn">Sample Data</button>
+              <button class="ghost" id="clearAnim">Clear Effects</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <div style="margin-top:18px;text-align:center;color:var(--muted)">Built with OpenWeatherMap • Live & demo modes • Designed by Mahi</div>
+  </div>
+
+  <div id="installBar" class="install-bar" style="display:none">Install this app — Add to Home Screen</div>
+
+  <script>
+    // API keys (user provided)
+    const API_KEY = '2bea9458b72837e50bc7c7a6bacccb73';
+    const API_KEY_2 = 'e0105f8376fabf7c01d4beee27327c3f';
+    const DEMO = false; // keep false now that keys exist; set true to use sample data
+
+    // DOM
+    const cityInput = document.getElementById('cityInput');
+    const searchBtn = document.getElementById('searchBtn');
+    const locBtn = document.getElementById('locBtn');
+    const unitSel = document.getElementById('unitSel');
+    const themeBtn = document.getElementById('themeBtn');
+    const tempNow = document.getElementById('tempNow');
+    const descNow = document.getElementById('descNow');
+    const locName = document.getElementById('locName');
+    const weatherIcon = document.getElementById('weatherIcon');
+    const hum = document.getElementById('hum');
+    const wind = document.getElementById('wind');
+    const press = document.getElementById('press');
+    const forecastEl = document.getElementById('forecast');
+    const hourCanvas = document.getElementById('hourChart');
+    const sunriseEl = document.getElementById('sunrise');
+    const sunsetEl = document.getElementById('sunset');
+    const cloudsEl = document.getElementById('clouds');
+    const coordsEl = document.getElementById('coords');
+    const visEl = document.getElementById('vis');
+    const localTimeEl = document.getElementById('localTime');
+    const localDateEl = document.getElementById('localDate');
+    const sampleBtn = document.getElementById('sampleBtn');
+    const clearAnimBtn = document.getElementById('clearAnim');
+    const wc = document.getElementById('wc');
+    const installBar = document.getElementById('installBar');
+
+    let currentData = null;
+
+    // Helpers
+    function iconURL(id){ return `https://openweathermap.org/img/wn/${id}@4x.png`; }
+    function toTime(ts, tz){ return new Date((ts + tz) * 1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }
+    function setText(el, v){ if(el) el.textContent = v }
+
+    // Demo samples
+    const SAMPLE_NOW = { coord:{lat:28.70,lon:77.10}, weather:[{main:'Clear',description:'clear sky',icon:'01d'}], main:{temp:30,humidity:40,pressure:1012}, wind:{speed:3.2}, sys:{country:'IN',sunrise:Math.floor(Date.now()/1000)-3600,sunset:Math.floor(Date.now()/1000)+3600}, timezone:19800, name:'Demo City', clouds:{all:3}, visibility:10000 };
+    const SAMPLE_FORE = (function(){ const now=Date.now()/1000; const l=[]; for(let i=0;i<40;i++){ l.push({dt:Math.floor(now+i*3*3600), main:{temp:20+Math.round(Math.sin(i/3)*6)}, weather:[{icon: i%3==0?'01d':'02d'}]}); } return {list:l}; })();
+
+    // Fetch wrappers with fallback key
+    async function fetchJSON(url){
+      try{ const res = await fetch(url); if(!res.ok) throw new Error('bad'); return await res.json(); }
+      catch(e){ return null; }
+    }
+
+    async function getWeatherByCity(city, units='metric'){
+      if(DEMO) return {now:SAMPLE_NOW, fore:SAMPLE_FORE};
+      let url = `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&appid=${API_KEY}&units=${units}`;
+      let now = await fetchJSON(url);
+      if(!now){ url = `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&appid=${API_KEY_2}&units=${units}`; now = await fetchJSON(url); }
+      if(!now) throw new Error('City not found');
+      let foreUrl = `https://api.openweathermap.org/data/2.5/forecast?lat=${now.coord.lat}&lon=${now.coord.lon}&appid=${API_KEY}&units=${units}`;
+      let fore = await fetchJSON(foreUrl);
+      if(!fore){ foreUrl = `https://api.openweathermap.org/data/2.5/forecast?lat=${now.coord.lat}&lon=${now.coord.lon}&appid=${API_KEY_2}&units=${units}`; fore = await fetchJSON(foreUrl); }
+      return {now, fore};
+    }
+
+    async function getWeatherByCoords(lat, lon, units='metric'){
+      if(DEMO) return {now:SAMPLE_NOW, fore:SAMPLE_FORE};
+      let url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=${units}`;
+      let now = await fetchJSON(url);
+      if(!now){ url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${API_KEY_2}&units=${units}`; now = await fetchJSON(url); }
+      if(!now) throw new Error('Weather not found');
+      let foreUrl = `https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=${units}`;
+      let fore = await fetchJSON(foreUrl);
+      if(!fore){ foreUrl = `https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lon}&appid=${API_KEY_2}&units=${units}`; fore = await fetchJSON(foreUrl); }
+      return {now, fore};
+    }
+
+    // Renderers
+    function renderNow(now, units){
+      currentData = {now, units};
+      setText(tempNow, Math.round(now.main.temp) + (units==='metric'?'°C':'°F'));
+      setText(descNow, now.weather[0].description);
+      weatherIcon.src = iconURL(now.weather[0].icon);
+      setText(locName, `${now.name}, ${now.sys.country}`);
+      setText(hum, now.main.humidity);
+      setText(wind, `${now.wind.speed} ${units==='metric'?'m/s':'mph'}`);
+      setText(press, now.main.pressure);
+      setText(sunriseEl, toTime(now.sys.sunrise, now.timezone));
+      setText(sunsetEl, toTime(now.sys.sunset, now.timezone));
+      setText(cloudsEl, now.clouds? now.clouds.all : '--');
+      setText(coordsEl, `${now.coord.lat.toFixed(2)}, ${now.coord.lon.toFixed(2)}`);
+      setText(visEl, now.visibility || '--');
+
+      // dynamic bg and animations
+      applyWeatherEffects(now.weather[0].main.toLowerCase());
+
+      // update local clock using timezone
+      updateLocalClock(now.timezone);
+    }
+
+    function renderForecast(fore, units){
+      // next 5 days: reduce midday items
+      const days = {};
+      fore.list.forEach(item => { const d = new Date(item.dt*1000); const k = d.toISOString().split('T')[0]; if(!days[k]) days[k]=item; else { const curH = new Date(days[k].dt*1000).getHours(); if(Math.abs(d.getHours()-12) < Math.abs(curH-12)) days[k]=item; } });
+      const keys = Object.keys(days).slice(0,5);
+      forecastEl.innerHTML = '';
+      keys.forEach(k => { const it = days[k]; const d = new Date(it.dt*1000); const name = d.toLocaleDateString(undefined,{weekday:'short'}); const el = document.createElement('div'); el.className='fcard'; el.innerHTML = `<div>${name}</div><img src='${iconURL(it.weather[0].icon)}' style='width:48px'><div><strong>${Math.round(it.main.temp)}°</strong></div>`; forecastEl.appendChild(el); });
+
+      // hourly chart (next 12 periods ~ 36 hours) using fore.list
+      const hours = fore.list.slice(0,12);
+      drawChart(hours.map(h=>Math.round(h.main.temp)), hours.map(h=>new Date(h.dt*1000).toLocaleTimeString([], {hour:'2-digit'})), units);
+    }
+
+    // Simple canvas chart
+    function drawChart(values, labels, units){
+      const c = hourCanvas; const ctx = c.getContext('2d'); const DPR = window.devicePixelRatio||1; c.width = c.clientWidth * DPR; c.height = c.clientHeight * DPR; ctx.scale(DPR,DPR); ctx.clearRect(0,0,c.clientWidth,c.clientHeight);
+      const W = c.clientWidth; const H = c.clientHeight; const pad = 28; const max = Math.max(...values); const min = Math.min(...values);
+      // draw grid
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth=1;
+      for(let i=0;i<4;i++){ const y = pad + i*(H-pad*2)/3; ctx.beginPath(); ctx.moveTo(pad,y); ctx.lineTo(W-pad,y); ctx.stroke(); }
+      // plot
+      ctx.beginPath(); for(let i=0;i<values.length;i++){ const x = pad + i*(W-pad*2)/(values.length-1); const y = pad + (1 - (values[i]-min)/(max-min||1))*(H-pad*2); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }
+      ctx.strokeStyle = 'rgba(124,58,237,0.95)'; ctx.lineWidth=2; ctx.stroke();
+      // points
+      for(let i=0;i<values.length;i++){ const x = pad + i*(W-pad*2)/(values.length-1); const y = pad + (1 - (values[i]-min)/(max-min||1))*(H-pad*2); ctx.fillStyle='white'; ctx.beginPath(); ctx.arc(x,y,3,0,Math.PI*2); ctx.fill(); ctx.fillStyle='rgba(255,255,255,0.85)'; ctx.font='10px Inter'; ctx.fillText(values[i]+(units==='metric'?'°C':'°F'), x-12, y-8); }
+      // labels
+      ctx.fillStyle='rgba(255,255,255,0.6)'; ctx.font='11px Inter'; for(let i=0;i<labels.length;i+=Math.max(1,Math.floor(labels.length/6))){ const x = pad + i*(W-pad*2)/(labels.length-1); ctx.fillText(labels[i], x-12, H-6); }
+    }
+
+    // Weather effects
+    function clearEffects(){ wc.innerHTML=''; }
+    function applyWeatherEffects(kind){ clearEffects(); const k = kind.toLowerCase(); if(k.includes('rain')) createRain(); else if(k.includes('snow')) createSnow(); else if(k.includes('cloud')||k.includes('mist')||k.includes('fog')) createFog(); else setClearBg(); }
+    function setClearBg(){ document.body.style.background='linear-gradient(120deg,#4facfe,#00f2fe)'; }
+    function createRain(){ document.body.style.background='linear-gradient(120deg,#3a506b,#16222a)'; for(let i=0;i<80;i++){ const d=document.createElement('div'); d.className='rain-drop'; d.style.left=Math.random()*100+'%'; d.style.animation='fall '+(0.6+Math.random()*0.8)+'s linear infinite'; d.style.opacity=0.4+Math.random()*0.6; wc.appendChild(d); } }
+    function createSnow(){ document.body.style.background='linear-gradient(120deg,#a1c4fd,#c2e9fb)'; for(let i=0;i<60;i++){ const s=document.createElement('div'); s.className='snow'; s.style.left=Math.random()*100+'%'; s.style.animation='fall '+(3+Math.random()*3)+'s linear infinite'; s.style.opacity=0.6; wc.appendChild(s); } }
+    function createFog(){ document.body.style.background='linear-gradient(120deg,#d7d2cc,#304352)'; const f=document.createElement('div'); f.className='fog-layer'; wc.appendChild(f); }
+
+    // small CSS injected animations (fall)
+    const style = document.createElement('style'); style.innerHTML='@keyframes fall{to{transform:translateY(110vh)}}'; document.head.appendChild(style);
+
+    // Time updates
+    let clockTimer = null;
+    function updateLocalClock(tz){ if(clockTimer) clearInterval(clockTimer); function tick(){ const now = new Date(); const local = new Date(now.getTime() + (tz - (now.getTimezoneOffset()*60))*1000); localTimeEl.textContent = local.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); localDateEl.textContent = local.toLocaleDateString(); } tick(); clockTimer = setInterval(tick,1000); }
+
+    // Handlers
+    async function doSearch(){ const city = cityInput.value.trim(); const units = unitSel.value; try{ if(!city) return alert('Please enter a city or use your location'); const data = await getWeatherByCity(city, units); renderNow(data.now, units); renderForecast(data.fore, units); } catch(e){ alert('Error: '+(e.message||e)); } }
+    searchBtn.addEventListener('click', doSearch);
+    cityInput.addEventListener('keypress', e=>{ if(e.key==='Enter') doSearch(); });
+    unitSel.addEventListener('change', ()=>{ if(currentData) getWeatherByCity(currentData.now.name, unitSel.value).then(r=>{ renderNow(r.now, unitSel.value); renderForecast(r.fore, unitSel.value); }).catch(()=>{}); });
+
+    locBtn.addEventListener('click', ()=>{ if(navigator.geolocation){ navigator.geolocation.getCurrentPosition(async pos=>{ try{ const units = unitSel.value; const data = await getWeatherByCoords(pos.coords.latitude, pos.coords.longitude, units); renderNow(data.now, units); renderForecast(data.fore, units); }catch(e){ alert('Location weather failed'); } }, ()=>{ alert('Location denied'); }); } else alert('Geolocation not supported'); });
+
+    sampleBtn.addEventListener('click', ()=>{ renderNow(SAMPLE_NOW,'metric'); renderForecast(SAMPLE_FORE,'metric'); });
+    clearAnimBtn.addEventListener('click', clearEffects);
+
+    // Theme toggle
+    themeBtn.addEventListener('click', ()=>{ const el=document.body; if(el.getAttribute('data-theme')==='dark'){ el.setAttribute('data-theme','light'); installBar.style.display='block'; setTimeout(()=>installBar.style.display='none',4000); } else el.setAttribute('data-theme','dark'); });
+
+    // Auto-run: try geolocation, else sample
+    window.addEventListener('load', ()=>{
+      if(navigator.geolocation){ navigator.geolocation.getCurrentPosition(async pos=>{ try{ const u = unitSel.value; const data = await getWeatherByCoords(pos.coords.latitude, pos.coords.longitude, u); renderNow(data.now, u); renderForecast(data.fore, u); } catch(e){ /* fallback to sample */ renderNow(SAMPLE_NOW,'metric'); renderForecast(SAMPLE_FORE,'metric'); } }, ()=>{ renderNow(SAMPLE_NOW,'metric'); renderForecast(SAMPLE_FORE,'metric'); }); }
+      else { renderNow(SAMPLE_NOW,'metric'); renderForecast(SAMPLE_FORE,'metric'); }
+    });
+
+    // PWA-like install prompt placeholder (visual only)
+    let deferredPrompt;
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; installBar.style.display='block'; installBar.addEventListener('click', async () => { installBar.style.display='none'; if(deferredPrompt){ deferredPrompt.prompt(); const {outcome} = await deferredPrompt.userChoice; deferredPrompt = null; } }); });
+
+    // small safety: resize chart on window resize
+    window.addEventListener('resize', ()=>{ if(currentData && currentData.now){ if(currentData.now && currentData.now.coord) getWeatherByCity(currentData.now.name, unitSel.value).then(r=>{ renderForecast(r.fore, unitSel.value); }).catch(()=>{}); } });
+
+  </script>
+</body>
+</html>
